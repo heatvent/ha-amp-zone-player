@@ -96,7 +96,7 @@ You play on Bar Speakers (facade)
 - Optional sound mode when a digital zone joins — applied to a Songpal/AVR `*_receiver` sibling when the MA AirPlay/Cast player has no `sound_mode_list`
 - Optional: turn a receiver off (after setting a movie sound mode) when its room is turned off for music; a receiver taken over by TV or another input stays on, including while a TV in the receiver's area is on
 - Optional startup volume per zone (amp zones and receivers), set only when the zone is turned on for music
-- Per-zone volume (a receiver room's volume is the receiver's); leaving a room does not stop the queue for others. When the lead room is turned off here, its Music Assistant queue moves to the next room first
+- Per-zone volume (a receiver room's volume is the receiver's); leaving a room does not stop the queue for others. Turning off the lead room from Home Assistant stops the music; turn it off in Music Assistant, or set a SyncGroup as the queue player, to keep the other rooms playing
 - Short facade names (`Bar Speakers`, `Theater Speakers`) from amp / receiver labels
 - Zone picker: Control4 Audio **speaker** zones, plus matrix zones from Monoprice, Russound, Yamaha, Onkyo, Denon, etc.
 - Services to turn all zones on/off for an entry
@@ -289,11 +289,11 @@ Both take `config_entry_id` (pick the Amp Zone Player hub in the UI).
 
 ## Credits
 
-Developed with [Cursor](https://cursor.com).
+Written by heatvent, developed with [Cursor](https://cursor.com) and [Claude Code](https://claude.com/claude-code). Built on [Music Assistant](https://www.music-assistant.io/) and its Home Assistant integration.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Unofficial: not made or supported by Music Assistant or Control4. Product names are trademarks of their owners and are used only to identify the devices it works with.
 
 ---
 

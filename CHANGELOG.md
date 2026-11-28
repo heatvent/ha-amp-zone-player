@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.19 - 2026-11-28
+
+- **Turning off the lead room no longer hangs for a minute.** 1.2.18 moved the lead room's queue to the next room with `music_assistant.transfer_queue` before the room left. Live, Music Assistant waited twice on its own playback lock (30 seconds each), so the turn off hung for about a minute and the music still stopped, with an empty queue. The queue is no longer moved; turning off the lead room from Home Assistant stops the music again, as in 1.2.17. Turning a room off in Music Assistant, or setting a SyncGroup as the queue player, keeps the music in the other rooms.
+
 ## 1.2.18 - 2026-11-28
 
 - **Turning off the lead room here no longer stops the music in the other rooms.** Music Assistant owns the lead room's queue. Turning that room off from Home Assistant (a script, a dashboard, another integration) used to stop the music everywhere; now the queue moves to the next room first (`music_assistant.transfer_queue`), which becomes the lead, and then the room leaves. Turning it off in Music Assistant worked already.
