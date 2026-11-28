@@ -101,6 +101,9 @@ _DIGITAL_JOIN_CONFIRM_SEC = 8.0
 # join, the startup volume is set again once the receiver starts playing.
 _STARTUP_VOLUME_WINDOW_SEC = 120.0
 _STARTUP_VOLUME_SETTLE_SEC = 2.0
+# The lead room leaves while others keep the music: Music Assistant hands its
+# queue to another room. How long to wait for that before the room leaves anyway.
+_MA_HANDOVER_TIMEOUT_SEC = 20.0
 
 _STATE_ENUM = {
     "off": MediaPlayerState.OFF,
@@ -293,8 +296,14 @@ class AmpZoneFacade(MediaPlayerEntity):
         self._join_confirm_task: asyncio.Task | None = None
         self._amp_off_task: asyncio.Task | None = None
         self._receiver_off_task: asyncio.Task | None = None
-        # When the zone was turned off here, and its volume and mute until then.
-        self._left: tuple[float, float | None, bool] | None = None
+        # When the zone was turned off here, its volume and mute until then, the
+        # session generation, and whether the music played on without it.
+        self._left: tuple[float, float | None, bool, int, bool] | None = None
+        # The volume a digital room joins at: the startup volume, or the level
+        # of a receiver that was already on.
+        self._join_volume: float | None = None
+        # True while Music Assistant hands this lead room's queue to another room.
+        self._handing_over = False
         self._turned_on_at: float | None = None
         # Digital: until when the startup volume is still owed once the stream starts.
         self._startup_volume_due: float | None = None
@@ -345,7 +354,7 @@ class AmpZoneFacade(MediaPlayerEntity):
     def _schedule_startup_volume_on_play(self) -> None:
         """Set the startup volume again once a just-joined receiver plays."""
         due = self._startup_volume_due
-        if due is None or self._startup_volume is None:
+        if due is None or self._join_volume is None:
             return
         if time.monotonic() > due:
             self._startup_volume_due = None
@@ -364,7 +373,8 @@ class AmpZoneFacade(MediaPlayerEntity):
             await asyncio.sleep(_STARTUP_VOLUME_SETTLE_SEC)
         except asyncio.CancelledError:
             return
-        if self._startup_volume is None:
+        target = self._join_volume
+        if target is None:
             return
         states = [self.hass.states.get(e) for e in self._volume_ids()]
         if not any(states):
@@ -372,11 +382,11 @@ class AmpZoneFacade(MediaPlayerEntity):
         levels = [s.attributes.get(ATTR_MEDIA_VOLUME_LEVEL) for s in states if s is not None]
         # A receiver has coarse steps (1/74 on a Sony).
         if all(
-            isinstance(level, (int, float)) and abs(level - self._startup_volume) < 0.02
+            isinstance(level, (int, float)) and abs(level - target) < 0.02
             for level in levels
         ):
             return
-        await self._async_apply_startup_volume()
+        await self._async_apply_volume(target)
 
     def adopt_existing_activity(self) -> bool:
         """True when this zone is already open and should rejoin the session."""
@@ -755,7 +765,16 @@ class AmpZoneFacade(MediaPlayerEntity):
         self._power_on_count += 1
         left, self._left = self._left, None
         if left is not None and time.monotonic() - left[0] > _HANDOVER_SEC:
-            left = None
+            if (
+                not self.is_digital
+                and left[4]
+                and left[3] == self._session.generation
+            ):
+                # Left while the music played on, and it still does (a turntable
+                # took the Bar for a while): back at its volume, unmuted.
+                left = (left[0], left[1], False, left[3], left[4])
+            else:
+                left = None
         self._cancel_task(self._receiver_off_task)
         if self.is_digital:
             if self._digital_in_sync_group():
@@ -769,6 +788,19 @@ class AmpZoneFacade(MediaPlayerEntity):
             self._digital_seen_in_sync = False
             self._digital_join_pending = False
             self._joined_source_known = False
+            # A receiver that is already on (TV, or set by hand) keeps its volume,
+            # as an amp zone that is already on does.
+            self._join_volume = self._startup_volume
+            receiver = self._receiver_entity_id()
+            if receiver != self._zone_id:
+                receiver_state = self.hass.states.get(receiver)
+                level = (
+                    receiver_state.attributes.get(ATTR_MEDIA_VOLUME_LEVEL)
+                    if _is_on_state(receiver_state)
+                    else None
+                )
+                if isinstance(level, (int, float)):
+                    self._join_volume = float(level)
             await self._async_call(SERVICE_TURN_ON, self._zone_id, critical=False)
             if self._digital_sound_mode:
                 sound_target = self._resolve_sound_mode_entity()
@@ -801,12 +833,11 @@ class AmpZoneFacade(MediaPlayerEntity):
                 )
                 return False
             self._digital_join_pending = True
-            if left is None:
-                await self._async_apply_startup_volume()
-                if self._startup_volume is not None:
-                    self._startup_volume_due = (
-                        time.monotonic() + _STARTUP_VOLUME_WINDOW_SEC
-                    )
+            if left is None and self._join_volume is not None:
+                # The AirPlay player sets the Sony's volume once the stream starts,
+                # so both get the join volume, now and again when it plays.
+                await self._async_apply_volume(self._join_volume)
+                self._startup_volume_due = time.monotonic() + _STARTUP_VOLUME_WINDOW_SEC
             self._schedule_join_confirm()
             return True
 
@@ -867,11 +898,14 @@ class AmpZoneFacade(MediaPlayerEntity):
     async def _async_apply_startup_volume(self) -> None:
         if self._startup_volume is None:
             return
+        await self._async_apply_volume(self._startup_volume)
+
+    async def _async_apply_volume(self, level: float) -> None:
         for target in self._volume_ids():
             await self._async_call(
                 SERVICE_VOLUME_SET,
                 target,
-                {ATTR_MEDIA_VOLUME_LEVEL: self._startup_volume},
+                {ATTR_MEDIA_VOLUME_LEVEL: level},
                 critical=False,
             )
 
@@ -1014,6 +1048,8 @@ class AmpZoneFacade(MediaPlayerEntity):
                 time.monotonic(),
                 zone.attributes.get(ATTR_MEDIA_VOLUME_LEVEL),
                 zone.attributes.get(ATTR_MEDIA_VOLUME_MUTED) is True,
+                self._session.generation,
+                others_playing,
             )
         if self.is_digital:
             # A receiver that left while the music plays on was taken (TV).
@@ -1194,7 +1230,78 @@ class AmpZoneFacade(MediaPlayerEntity):
         """Leave the session — zone off (Composer: remove room)."""
         if not self.entity_id:
             return
+        if await self._async_ma_hand_over():
+            if not self._session.is_member(self.entity_id) and not self._zone_is_active():
+                # Music Assistant already turned the room off while handing over.
+                return
         await self._session.async_unjoin(self.entity_id)
+
+    def _ma_entity_id(self) -> str | None:
+        """Music Assistant's player for this facade (its unique id is the facade)."""
+        for entry in er.async_get(self.hass).entities.values():
+            if (
+                entry.platform == "music_assistant"
+                and entry.domain == MP_DOMAIN
+                and entry.unique_id == self.entity_id
+            ):
+                return entry.entity_id
+        return None
+
+    def _ma_hand_over_target(self) -> str | None:
+        """Music Assistant player to ungroup before this lead room leaves.
+
+        Music Assistant owns the lead room's queue: the room leaving here would
+        stop the music in every room. Ungrouping it in Music Assistant first makes
+        Music Assistant move the queue to a remaining room and play on there.
+        Only while the feed still plays this room's queue, so a leave that Music
+        Assistant itself sends during its hand-over is not sent back to it.
+        """
+        if self._handing_over or not self.entity_id:
+            return None
+        session = self._session
+        if not session.is_leader(self.entity_id):
+            return None
+        if not any(m != self.entity_id for m in session.members):
+            return None
+        if not self.feed_carries_music():
+            return None
+        if not any(f"/{self.entity_id}/" in url for url in self.feed_urls()):
+            return None
+        ma_id = self._ma_entity_id()
+        state = self.hass.states.get(ma_id) if ma_id else None
+        if state is None:
+            return None
+        members = list(state.attributes.get("group_members") or [])
+        if len(members) < 2 or members[0] != ma_id:
+            return None
+        return ma_id
+
+    async def _async_ma_hand_over(self) -> bool:
+        """Let Music Assistant move the queue of this lead room. True if asked."""
+        ma_id = self._ma_hand_over_target()
+        if ma_id is None:
+            return False
+        _LOGGER.info(
+            "Lead room %s leaves; Music Assistant hands its queue to another room",
+            self.entity_id,
+        )
+        self._handing_over = True
+        try:
+            async with asyncio.timeout(_MA_HANDOVER_TIMEOUT_SEC):
+                await self.hass.services.async_call(
+                    MP_DOMAIN, "unjoin", {ATTR_ENTITY_ID: ma_id}, blocking=True
+                )
+        except TimeoutError:
+            _LOGGER.warning(
+                "Music Assistant did not hand over %s within %ss; the room leaves anyway",
+                ma_id,
+                _MA_HANDOVER_TIMEOUT_SEC,
+            )
+        except Exception:  # noqa: BLE001 - the room still leaves
+            _LOGGER.exception("Music Assistant could not hand over %s", ma_id)
+        finally:
+            self._handing_over = False
+        return True
 
     async def async_turn_on(self) -> None:
         """Power zone on; join existing session or start a solo session."""

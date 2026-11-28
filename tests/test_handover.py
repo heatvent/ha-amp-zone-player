@@ -369,11 +369,38 @@ async def test_room_that_comes_right_back_keeps_its_mute(rig) -> None:
     assert r.volume(BAR) == 0.1
 
 
+async def test_room_back_later_to_the_same_music_keeps_its_volume(rig) -> None:
+    """A turntable takes the Bar for a while; the Kitchen plays on (1.2.20)."""
+    r = rig(KITCHEN, BAR)
+    await r.play(KITCHEN, BAR)
+    r.set(BAR, volume_level=0.08, is_volume_muted=True)
+    await r.rooms[BAR].async_turn_off()
+    left = r.rooms[BAR]._left
+    r.rooms[BAR]._left = (left[0] - 3600, *left[1:])
+    await r.rooms[BAR].async_turn_on()
+    assert r.volume(BAR) == 0.08
+    assert r.attr(BAR, "is_volume_muted") is False
+
+
+async def test_room_back_after_the_music_ended_starts_at_its_startup_volume(rig) -> None:
+    r = rig(KITCHEN, BAR)
+    await r.play(KITCHEN, BAR)
+    r.set(BAR, volume_level=0.08)
+    await r.rooms[BAR].async_turn_off()
+    await r.rooms[KITCHEN].async_turn_off()  # the music ends for everyone
+    left = r.rooms[BAR]._left
+    r.rooms[BAR]._left = (left[0] - 6, *left[1:])
+    await r.rooms[BAR].async_turn_on()
+    assert r.volume(BAR) == STARTUP
+
+
 async def test_room_turned_on_later_starts_at_its_volume(rig) -> None:
     r = rig(KITCHEN, BAR)
     await r.play(KITCHEN, BAR)
     r.set(BAR, is_volume_muted=True)
     await r.rooms[BAR].async_turn_off()
+    await r.rooms[KITCHEN].async_turn_off()
+    await r.rooms[KITCHEN].async_play_media("music", _url(KITCHEN))
     left = r.rooms[BAR]._left
     r.rooms[BAR]._left = (left[0] - 6, *left[1:])
     await r.rooms[BAR].async_turn_on()
@@ -749,3 +776,126 @@ async def test_lead_room_turned_off_here_does_not_move_the_queue(rig) -> None:
     assert calls == []
     assert not r.on(BAR)
     assert r.session.members == [KITCHEN]
+
+
+# 1.2.20: a receiver that is on keeps its volume; the lead room hands over in MA.
+
+
+async def test_receiver_already_on_keeps_its_volume(rig) -> None:
+    """The TV had the Theater receiver at 8%: music joining must not reset it to 13%."""
+    r = rig(KITCHEN, THEATER)
+    await r.play(KITCHEN)
+    r.hass.states.async_set(RECEIVER, "on", {"source": "FIRE TV", "volume_level": 0.08})
+    r.set(THEATER, volume_level=0.33)
+    await r.session.async_join(KITCHEN, [THEATER])
+    assert r.hass.states.get(RECEIVER).attributes["volume_level"] == 0.08
+    assert r.volume(THEATER) == 0.08  # the AirPlay player follows, or it sets the Sony
+    assert r.rooms[THEATER]._join_volume == 0.08
+
+
+async def test_receiver_that_was_off_gets_its_startup_volume(rig) -> None:
+    r = rig(KITCHEN, THEATER)
+    await r.play(KITCHEN)
+    r.hass.states.async_set(RECEIVER, "off", {"volume_level": 0.3})
+    await r.session.async_join(KITCHEN, [THEATER])
+    assert r.hass.states.get(RECEIVER).attributes["volume_level"] == STARTUP
+    assert r.volume(THEATER) == STARTUP
+
+
+async def test_receiver_already_on_gets_its_volume_back_once_it_plays(rig, monkeypatch) -> None:
+    monkeypatch.setattr(mp, "_STARTUP_VOLUME_SETTLE_SEC", 0)
+    r = rig(KITCHEN, THEATER)
+    await r.play(KITCHEN)
+    r.hass.states.async_set(RECEIVER, "on", {"source": "FIRE TV", "volume_level": 0.08})
+    await r.session.async_join(KITCHEN, [THEATER])
+    # The AirPlay stream starts and the Sony jumps to its own last level.
+    r.hass.states.async_set(RECEIVER, "on", {"source": "FIRE TV", "volume_level": 0.3})
+    r.hass.states.async_set(r.zone(THEATER), "playing", {
+        **r.hass.states.get(r.zone(THEATER)).attributes, "volume_level": 0.3})
+    r.rooms[THEATER]._schedule_startup_volume_on_play()
+    await r.hass.async_block_till_done()
+    assert r.hass.states.get(RECEIVER).attributes["volume_level"] == 0.08
+
+
+def _ma_players(r: Rig, lead: str, *others: str) -> None:
+    """Music Assistant's players for the facades, grouped the way it shows them."""
+    registry = er.async_get(r.hass)
+    for room in (lead, *others):
+        object_id = room.split(".", 1)[1] + "_ma"
+        registry.async_get_or_create(
+            "media_player", "music_assistant", room, suggested_object_id=object_id
+        )
+    group = [f"{room}_ma" for room in (lead, *others)]
+    for ma_id in group:
+        r.hass.states.async_set(ma_id, "playing", {"group_members": group})
+
+
+def _ma_unjoin(r: Rig, handler) -> list[str]:
+    calls: list[str] = []
+
+    async def unjoin(call) -> None:
+        entity_ids = call.data["entity_id"]
+        calls.extend([entity_ids] if isinstance(entity_ids, str) else entity_ids)
+        await handler()
+
+    r.hass.services.async_register("media_player", "unjoin", unjoin)
+    return calls
+
+
+async def test_lead_room_off_here_lets_music_assistant_hand_over(rig) -> None:
+    """The Bar leads the Kitchen; turning the Bar off keeps the Kitchen's music (bug 11)."""
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    # Music Assistant moves the queue to the Kitchen, then turns the old lead off.
+    calls = _ma_unjoin(r, lambda: r.ma_off(BAR, KITCHEN))
+    await r.rooms[BAR].async_turn_off()
+    assert calls == [f"{BAR}_ma"]
+    assert r.playing() == _url(KITCHEN)
+    assert (r.on(BAR), r.on(KITCHEN), r.volume(KITCHEN)) == (False, True, 0.1)
+    assert r.session.members == [KITCHEN]
+    assert r.session.leader_id == KITCHEN
+
+
+async def test_lead_room_hand_over_where_music_assistant_leaves_it_on(rig) -> None:
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    _ma_unjoin(r, lambda: r.ma_transfer(BAR, KITCHEN))
+    await r.rooms[BAR].async_turn_off()
+    assert r.playing() == _url(KITCHEN)
+    assert not r.on(BAR)
+    assert r.session.members == [KITCHEN]
+
+
+async def test_lead_room_leaves_anyway_when_music_assistant_hangs(rig, monkeypatch) -> None:
+    monkeypatch.setattr(mp, "_MA_HANDOVER_TIMEOUT_SEC", 0.05)
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    _ma_unjoin(r, lambda: asyncio.sleep(1))
+    await r.rooms[BAR].async_turn_off()
+    assert not r.on(BAR)
+    assert r.session.members == [KITCHEN]
+
+
+async def test_no_hand_over_for_a_member_or_a_lone_room(rig) -> None:
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    calls = _ma_unjoin(r, lambda: asyncio.sleep(0))
+    await r.rooms[KITCHEN].async_turn_off()  # a member
+    await r.rooms[BAR].async_turn_off()  # now alone
+    assert calls == []
+    assert r.session.members == []
+
+
+async def test_no_hand_over_once_the_feed_plays_another_queue(rig) -> None:
+    """Music Assistant's own hand-over turns the old lead off after the new one plays."""
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    calls = _ma_unjoin(r, lambda: asyncio.sleep(0))
+    await r.ma_off(BAR, KITCHEN)
+    assert calls == []
+    assert r.playing() == _url(KITCHEN)
