@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.20 - 2026-11-28
+
+- **Turning off the lead room here keeps the music in the other rooms, without the hang.** The room is first ungrouped in Music Assistant, which moves its queue to a remaining room and plays on there (as when a room is turned off in Music Assistant), and then it leaves. 1.2.18 moved the queue itself after it had already changed the group, which deadlocked Music Assistant. If Music Assistant does not answer within 20 seconds, the room leaves anyway.
+- **A receiver that is already on keeps its volume when the music takes it.** Joining used to set the startup volume (for example 13%) on a receiver the TV had at 8%. Now only a receiver that was off gets the startup volume, as with an amp zone; one that was on keeps its level, which is also sent to its AirPlay player so the Sony does not jump when the stream starts.
+- **A room that comes back to the same music gets the volume it left at.** A room that left while the others played on (the turntable taking the Bar) used to come back at its startup volume after more than a few seconds. Until the music ends for every room, it now comes back at its old volume, unmuted.
+
 ## 1.2.19 - 2026-11-28
 
 - **Turning off the lead room no longer hangs for a minute.** 1.2.18 moved the lead room's queue to the next room with `music_assistant.transfer_queue` before the room left. Live, Music Assistant waited twice on its own playback lock (30 seconds each), so the turn off hung for about a minute and the music still stopped, with an empty queue. The queue is no longer moved; turning off the lead room from Home Assistant stops the music again, as in 1.2.17. Turning a room off in Music Assistant, or setting a SyncGroup as the queue player, keeps the music in the other rooms.

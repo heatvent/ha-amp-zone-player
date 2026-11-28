@@ -46,6 +46,9 @@ class AmpSession:
         self._leader_guessed = False
         self._former_leader: tuple[str, float] | None = None
         self._late_stop: tuple[str, float] | None = None
+        # Goes up each time the last room leaves: a room that left while the
+        # music played on, and comes back before that, rejoins the same music.
+        self._generation = 0
 
     def expect(self, count: int) -> None:
         """How many facades this entry will register (used once for restore)."""
@@ -108,6 +111,11 @@ class AmpSession:
     @property
     def members(self) -> list[str]:
         return list(self._members)
+
+    @property
+    def generation(self) -> int:
+        """Changes once the last room has left (the music ended for everyone)."""
+        return self._generation
 
     def group_members_for(self, facade_entity_id: str) -> list[str]:
         """HA group_members: leader first. Solo / non-member lists only itself."""
@@ -454,6 +462,8 @@ class AmpSession:
             return
 
         self._members = [m for m in self._members if m != facade_entity_id]
+        if not self._members:
+            self._generation += 1
         if self.leader_id == facade_entity_id:
             self._set_leader(self._members[0] if self._members else None)
             _LOGGER.info("Session leader moved to %s", self.leader_id)
