@@ -1315,17 +1315,25 @@ class AmpZoneFacade(MediaPlayerEntity):
             self.entity_id,
         )
         self._handing_over = True
-        # Rooms leaving in the same call leave Music Assistant's group first,
-        # or Music Assistant would move the queue to them and turn them back on.
+        # Rooms that are leaving too (or already left) leave Music Assistant's
+        # group first, or Music Assistant would move the queue to them and turn
+        # them back on.
         group = list(
             (self.hass.states.get(ma_id).attributes.get("group_members") or [])
         )
-        going = [
-            other_ma
-            for room in self._session.leaving
-            if room != self.entity_id
-            and (other_ma := self._ma_entity_id(room)) in group
-        ]
+        registry = er.async_get(self.hass)
+        staying = set(self._session.members) - self._session.leaving
+        going = []
+        for other_ma in group:
+            if other_ma == ma_id:
+                continue
+            entry = registry.async_get(other_ma)
+            if (
+                entry is not None
+                and entry.unique_id in self._session._facades
+                and entry.unique_id not in staying
+            ):
+                going.append(other_ma)
         try:
             async with asyncio.timeout(_MA_HANDOVER_TIMEOUT_SEC):
                 for other_ma in going:

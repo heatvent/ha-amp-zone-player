@@ -2,7 +2,7 @@
 
 ## 1.2.21 - 2026-11-28
 
-- **Turning off the lead room and its other rooms in one call turns them all off.** Live, one `media_player.turn_off` for the Dining Room (lead) and the Kitchen handed the queue to the Kitchen, which then played on. A lead room now waits a moment so the rooms of the same call are marked as leaving, and only hands its queue to a room that stays. Rooms leaving with it leave Music Assistant's group first, so Music Assistant does not turn them back on.
+- **Turning off the lead room and its other rooms in one call turns them all off.** Live, one `media_player.turn_off` for the Dining Room (lead) and the Kitchen handed the queue to the Kitchen, which then played on. A lead room now waits a moment so the rooms of the same call are marked as leaving, and only hands its queue to a room that stays. Rooms leaving with it (or just before it) leave Music Assistant's group first, so Music Assistant does not turn them back on.
 - **No more "does not support action media_player.turn_on" warning on every play.** The decoder (a Music Assistant player) is only sent `turn_on` when it has that feature.
 
 ## 1.2.20 - 2026-11-28
