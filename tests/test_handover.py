@@ -730,70 +730,21 @@ async def _receiver_plays_alone(r: Rig) -> None:
     facade._remember_receiver_source()
 
 
-def _ma_mirrors(hass: HomeAssistant, *rooms: str) -> dict[str, str]:
-    registry = er.async_get(hass)
-    out = {}
-    for room in rooms:
-        entry = registry.async_get_or_create(
-            "media_player", "music_assistant", room, suggested_object_id=f"{room.split('.')[1]}_ma"
-        )
-        out[room] = entry.entity_id
-    return out
-
-
 def _transfer_calls(hass: HomeAssistant) -> list[dict]:
     calls: list[dict] = []
 
     async def transfer(call) -> None:
-        calls.append({"target": call.data.get("entity_id"), **dict(call.data)})
+        calls.append(dict(call.data))
 
     hass.services.async_register("music_assistant", "transfer_queue", transfer)
     return calls
 
 
-async def test_lead_room_turned_off_here_moves_the_queue_first(rig) -> None:
+async def test_lead_room_turned_off_here_does_not_move_the_queue(rig) -> None:
+    """Music Assistant's transfer_queue deadlocks on a grouped player (1.2.18)."""
     r = rig(KITCHEN, BAR)
-    mirrors = _ma_mirrors(r.hass, KITCHEN, BAR)
     calls = _transfer_calls(r.hass)
     await r.play(BAR, KITCHEN)  # the Bar leads
-    await r.rooms[BAR].async_turn_off()
-    assert len(calls) == 1
-    assert calls[0]["source_player"] == mirrors[BAR]
-    assert calls[0]["auto_play"] is True
-    assert mirrors[KITCHEN] in str(calls[0]["target"])
-    assert r.session.leader_id == KITCHEN
-    assert r.session.members == [KITCHEN]
-    assert not r.on(BAR)
-    assert r.playing() is not None  # the Kitchen keeps the music
-    # Music Assistant's late stop of the old lead is ignored.
-    await r.rooms[BAR].async_media_stop()
-    assert r.playing() is not None
-
-
-async def test_member_turned_off_does_not_move_the_queue(rig) -> None:
-    r = rig(KITCHEN, BAR)
-    _ma_mirrors(r.hass, KITCHEN, BAR)
-    calls = _transfer_calls(r.hass)
-    await r.play(KITCHEN, BAR)
-    await r.rooms[BAR].async_turn_off()
-    assert calls == []
-    assert r.session.leader_id == KITCHEN
-
-
-async def test_last_room_off_does_not_move_the_queue(rig) -> None:
-    r = rig(KITCHEN)
-    _ma_mirrors(r.hass, KITCHEN)
-    calls = _transfer_calls(r.hass)
-    await r.play(KITCHEN)
-    await r.rooms[KITCHEN].async_turn_off()
-    assert calls == []
-    assert r.playing() is None
-
-
-async def test_lead_room_without_a_music_assistant_player_still_leaves(rig) -> None:
-    r = rig(KITCHEN, BAR)
-    calls = _transfer_calls(r.hass)
-    await r.play(BAR, KITCHEN)
     await r.rooms[BAR].async_turn_off()
     assert calls == []
     assert not r.on(BAR)
