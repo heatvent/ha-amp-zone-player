@@ -899,3 +899,71 @@ async def test_no_hand_over_once_the_feed_plays_another_queue(rig) -> None:
     await r.ma_off(BAR, KITCHEN)
     assert calls == []
     assert r.playing() == _url(KITCHEN)
+
+
+@pytest.mark.parametrize("first", [BAR, KITCHEN])
+async def test_lead_and_member_off_in_one_call_both_stay_off(rig, first) -> None:
+    """One turn_off for both rooms: the lead does not hand its queue to the other."""
+    r = rig(KITCHEN, BAR)
+    await r.play(BAR, KITCHEN)
+    _ma_players(r, BAR, KITCHEN)
+    calls = _ma_unjoin(r, lambda: r.ma_transfer(BAR, KITCHEN))
+    second = KITCHEN if first == BAR else BAR
+    # Home Assistant runs the rooms of one call side by side, in target order.
+    await asyncio.gather(
+        r.rooms[first].async_turn_off(), r.rooms[second].async_turn_off()
+    )
+    assert calls == []
+    assert (r.on(BAR), r.on(KITCHEN)) == (False, False)
+    assert r.session.members == []
+    assert r.session.leaving == set()
+
+
+async def test_lead_off_with_one_member_leaving_hands_over_to_the_one_staying(rig) -> None:
+    r = rig(KITCHEN, BAR, GARAGE)
+    await r.play(BAR, KITCHEN, GARAGE)
+    _ma_players(r, BAR, KITCHEN, GARAGE)
+    calls: list[str] = []
+
+    async def unjoin(call) -> None:
+        ma_id = call.data["entity_id"]
+        calls.append(ma_id)
+        group = list(r.hass.states.get(f"{BAR}_ma").attributes["group_members"])
+        if ma_id != f"{BAR}_ma":
+            group.remove(ma_id)  # a member leaves Music Assistant's group
+            for member in group:
+                r.hass.states.async_set(member, "playing", {"group_members": group})
+            return
+        # The lead: Music Assistant moves the queue to the rooms still grouped.
+        rest = [m.removesuffix("_ma") for m in group[1:]]
+        await r.ma_off(BAR, rest[0], *rest[1:])
+
+    r.hass.services.async_register("media_player", "unjoin", unjoin)
+    # The Garage leaves with the Bar; the Kitchen stays and takes the queue.
+    await asyncio.gather(
+        r.rooms[BAR].async_turn_off(), r.rooms[GARAGE].async_turn_off()
+    )
+    assert calls == [f"{GARAGE}_ma", f"{BAR}_ma"]
+    assert r.on(KITCHEN)
+    assert (r.on(BAR), r.on(GARAGE)) == (False, False)
+    assert r.playing() == _url(KITCHEN)
+
+
+async def test_decoder_without_turn_on_is_not_sent_turn_on(rig) -> None:
+    r = rig(KITCHEN)
+    await r.rooms[KITCHEN].async_turn_on()
+    r.calls.clear()
+    await r.rooms[KITCHEN].async_play_media("music", _url(KITCHEN))
+    assert ("turn_on", DECODER) not in [(s, e) for s, e, _ in r.calls]
+
+
+async def test_decoder_with_turn_on_is_woken(rig) -> None:
+    r = rig(KITCHEN)
+    await r.rooms[KITCHEN].async_turn_on()
+    state = r.hass.states.get(DECODER)
+    r.hass.states.async_set(
+        DECODER, state.state, dict(state.attributes) | {"supported_features": 128}
+    )
+    r.calls.clear()
+    await r.rooms[KITCHEN].async_play_media("music", _url(KITCHEN))
+    assert ("turn_on", DECODER) in [(s, e) for s, e, _ in r.calls]
