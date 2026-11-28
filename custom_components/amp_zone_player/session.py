@@ -49,6 +49,9 @@ class AmpSession:
         # Goes up each time the last room leaves: a room that left while the
         # music played on, and comes back before that, rejoins the same music.
         self._generation = 0
+        # Rooms in the middle of a turn off / leave. A lead room does not hand
+        # its queue to a room that is leaving too (one call turning both off).
+        self.leaving: set[str] = set()
 
     def expect(self, count: int) -> None:
         """How many facades this entry will register (used once for restore)."""

@@ -104,6 +104,9 @@ _STARTUP_VOLUME_SETTLE_SEC = 2.0
 # The lead room leaves while others keep the music: Music Assistant hands its
 # queue to another room. How long to wait for that before the room leaves anyway.
 _MA_HANDOVER_TIMEOUT_SEC = 20.0
+# HA runs one turn_off for several rooms side by side: wait this long so the
+# other rooms in the same call are marked as leaving before a hand-over.
+_LEAVE_SETTLE_SEC = 0.1
 
 _STATE_ENUM = {
     "off": MediaPlayerState.OFF,
@@ -694,6 +697,14 @@ class AmpZoneFacade(MediaPlayerEntity):
             return False
         return _is_on_state(self._zone())
 
+    def _can_turn_on(self, entity_id: str) -> bool:
+        """True unless the player is known to have no turn_on."""
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return True
+        features = int(state.attributes.get("supported_features") or 0)
+        return bool(features & MediaPlayerEntityFeature.TURN_ON)
+
     async def _async_call(
         self,
         service: str,
@@ -1230,19 +1241,34 @@ class AmpZoneFacade(MediaPlayerEntity):
         """Leave the session — zone off (Composer: remove room)."""
         if not self.entity_id:
             return
-        if await self._async_ma_hand_over():
-            if not self._session.is_member(self.entity_id) and not self._zone_is_active():
-                # Music Assistant already turned the room off while handing over.
-                return
-        await self._session.async_unjoin(self.entity_id)
+        leaving = self._session.leaving
+        # A leave that Music Assistant sends back during a hand-over is nested.
+        outermost = self.entity_id not in leaving
+        leaving.add(self.entity_id)
+        try:
+            if self._ma_hand_over_target() is not None:
+                # Let the other rooms of the same turn_off call mark themselves.
+                await asyncio.sleep(_LEAVE_SETTLE_SEC)
+            if await self._async_ma_hand_over():
+                if (
+                    not self._session.is_member(self.entity_id)
+                    and not self._zone_is_active()
+                ):
+                    # Music Assistant already turned the room off while handing over.
+                    return
+            await self._session.async_unjoin(self.entity_id)
+        finally:
+            if outermost:
+                leaving.discard(self.entity_id)
 
-    def _ma_entity_id(self) -> str | None:
-        """Music Assistant's player for this facade (its unique id is the facade)."""
+    def _ma_entity_id(self, facade_id: str | None = None) -> str | None:
+        """Music Assistant's player for a facade (its unique id is the facade)."""
+        facade_id = facade_id or self.entity_id
         for entry in er.async_get(self.hass).entities.values():
             if (
                 entry.platform == "music_assistant"
                 and entry.domain == MP_DOMAIN
-                and entry.unique_id == self.entity_id
+                and entry.unique_id == facade_id
             ):
                 return entry.entity_id
         return None
@@ -1261,7 +1287,10 @@ class AmpZoneFacade(MediaPlayerEntity):
         session = self._session
         if not session.is_leader(self.entity_id):
             return None
-        if not any(m != self.entity_id for m in session.members):
+        if not any(
+            m != self.entity_id and m not in session.leaving for m in session.members
+        ):
+            # No room stays to take the queue (also when the others leave too).
             return None
         if not self.feed_carries_music():
             return None
@@ -1286,8 +1315,31 @@ class AmpZoneFacade(MediaPlayerEntity):
             self.entity_id,
         )
         self._handing_over = True
+        # Rooms that are leaving too (or already left) leave Music Assistant's
+        # group first, or Music Assistant would move the queue to them and turn
+        # them back on.
+        group = list(
+            (self.hass.states.get(ma_id).attributes.get("group_members") or [])
+        )
+        registry = er.async_get(self.hass)
+        staying = set(self._session.members) - self._session.leaving
+        going = []
+        for other_ma in group:
+            if other_ma == ma_id:
+                continue
+            entry = registry.async_get(other_ma)
+            if (
+                entry is not None
+                and entry.unique_id in self._session._facades
+                and entry.unique_id not in staying
+            ):
+                going.append(other_ma)
         try:
             async with asyncio.timeout(_MA_HANDOVER_TIMEOUT_SEC):
+                for other_ma in going:
+                    await self.hass.services.async_call(
+                        MP_DOMAIN, "unjoin", {ATTR_ENTITY_ID: other_ma}, blocking=True
+                    )
                 await self.hass.services.async_call(
                     MP_DOMAIN, "unjoin", {ATTR_ENTITY_ID: ma_id}, blocking=True
                 )
@@ -1404,13 +1456,10 @@ class AmpZoneFacade(MediaPlayerEntity):
             return
 
         # Wake the streamer — some WiiM/LinkPlay entities ignore play_media while off.
-        await self._async_call(
-            SERVICE_TURN_ON, self._decoder_id, critical=False
-        )
-        if self._playback_id != self._decoder_id:
-            await self._async_call(
-                SERVICE_TURN_ON, self._playback_id, critical=False
-            )
+        # Only where it has turn_on (Music Assistant's players do not).
+        for streamer in dict.fromkeys((self._decoder_id, self._playback_id)):
+            if self._can_turn_on(streamer):
+                await self._async_call(SERVICE_TURN_ON, streamer, critical=False)
 
         # Music Assistant HA players always send an HTTP URL with type "music".
         # Do not forward Cast-style `extra` / enqueue — many streamers reject them.
