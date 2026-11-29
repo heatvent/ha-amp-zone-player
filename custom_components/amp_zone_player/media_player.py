@@ -582,6 +582,21 @@ class AmpZoneFacade(MediaPlayerEntity):
         self.async_on_remove(
             async_track_state_change_event(self.hass, watched, _on_change)
         )
+
+        @callback
+        def _on_receiver_change(event: Event) -> None:
+            # A receiver room reports the receiver's volume and mute, so its
+            # state has to follow the receiver, not only the AirPlay player.
+            self.async_write_ha_state()
+
+        if self.is_digital:
+            receivers = [e for e in self._receiver_candidates() if e not in watched]
+            if receivers:
+                self.async_on_remove(
+                    async_track_state_change_event(
+                        self.hass, receivers, _on_receiver_change
+                    )
+                )
         self.async_on_remove(
             self.hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, _on_registry)
         )
@@ -1224,6 +1239,10 @@ class AmpZoneFacade(MediaPlayerEntity):
         if self._idle_receiver():
             _LOGGER.debug("%s is not playing music — ignoring volume", self.entity_id)
             return
+        if self._startup_volume_due is not None:
+            # A volume set while the room is still starting wins over the
+            # startup volume that is re-applied once the receiver plays.
+            self._join_volume = float(volume)
         main = self._volume_ids()[0]
         for target in self._volume_send_order():
             await self._async_call(

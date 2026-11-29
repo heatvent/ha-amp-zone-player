@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.24 - 2026-11-28
+
+- **Repeated volume presses work on a receiver room.** The room's state now follows the receiver itself, so its volume no longer stays at an old value and each + or − starts from the real level.
+- **A volume set while a receiver room is starting is kept.** It used to be replaced by the startup volume once the receiver began to play.
+
 ## 1.2.23 - 2026-11-28
 
 - **Volume down by one step works on a receiver room.** The receiver's AirPlay player sets the Sony from its own whole-percent volume (11 % gives 9/74 instead of 8), and it was sent after the receiver, so a small step down was undone. The AirPlay player now gets the level first and the receiver last.
