@@ -817,6 +817,33 @@ async def test_receiver_already_on_gets_its_volume_back_once_it_plays(rig, monke
     assert r.hass.states.get(RECEIVER).attributes["volume_level"] == 0.08
 
 
+async def test_volume_set_while_starting_wins_over_the_startup_volume(rig, monkeypatch) -> None:
+    monkeypatch.setattr(mp, "_STARTUP_VOLUME_SETTLE_SEC", 0)
+    r = rig(KITCHEN, THEATER)
+    await r.play(KITCHEN)
+    r.hass.states.async_set(RECEIVER, "off", {"volume_level": 0.3})
+    await r.session.async_join(KITCHEN, [THEATER])
+    facade = r.rooms[THEATER]
+    assert facade._startup_volume_due is not None
+    await facade.async_set_volume_level(0.05)
+    r.hass.states.async_set(RECEIVER, "on", {"volume_level": 0.3})
+    r.hass.states.async_set(r.zone(THEATER), "playing", {
+        **r.hass.states.get(r.zone(THEATER)).attributes, "volume_level": 0.3})
+    facade._schedule_startup_volume_on_play()
+    await r.hass.async_block_till_done()
+    assert r.hass.states.get(RECEIVER).attributes["volume_level"] == 0.05
+
+
+async def test_receiver_room_watches_its_receiver(rig) -> None:
+    r = rig(KITCHEN, THEATER)
+    # The room reports the receiver's volume, so its state follows the receiver.
+    assert RECEIVER in r.rooms[THEATER]._receiver_watch_ids()
+    assert r.rooms[THEATER].volume_level == r.hass.states.get(RECEIVER).attributes.get(
+        "volume_level"
+    )
+    assert r.rooms[KITCHEN]._receiver_watch_ids() == []
+
+
 def _ma_players(r: Rig, lead: str, *others: str) -> None:
     """Music Assistant's players for the facades, grouped the way it shows them."""
     registry = er.async_get(r.hass)
