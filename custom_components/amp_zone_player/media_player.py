@@ -812,7 +812,10 @@ class AmpZoneFacade(MediaPlayerEntity):
                 )
                 if isinstance(level, (int, float)):
                     self._join_volume = float(level)
-            await self._async_call(SERVICE_TURN_ON, self._zone_id, critical=False)
+            # A Music Assistant AirPlay player has no turn_on (the stream wakes the
+            # receiver), so only ask where the zone supports it.
+            if self._can_turn_on(self._zone_id):
+                await self._async_call(SERVICE_TURN_ON, self._zone_id, critical=False)
             if self._digital_sound_mode:
                 sound_target = self._resolve_sound_mode_entity()
                 if sound_target is not None:
