@@ -967,3 +967,24 @@ async def test_decoder_with_turn_on_is_woken(rig) -> None:
     r.calls.clear()
     await r.rooms[KITCHEN].async_play_media("music", _url(KITCHEN))
     assert ("turn_on", DECODER) in [(s, e) for s, e, _ in r.calls]
+
+
+async def test_digital_zone_without_turn_on_is_not_sent_turn_on(rig) -> None:
+    """A receiver's MA AirPlay player has no turn_on: joining must not ask for one."""
+    r = rig(THEATER)
+    zone = r.zone(THEATER)
+    r.calls.clear()
+    await r.rooms[THEATER].async_turn_on()
+    assert ("turn_on", zone) not in [(s, e) for s, e, _ in r.calls]
+
+
+async def test_digital_zone_with_turn_on_is_woken(rig) -> None:
+    r = rig(THEATER)
+    zone = r.zone(THEATER)
+    state = r.hass.states.get(zone)
+    r.hass.states.async_set(
+        zone, state.state, dict(state.attributes) | {"supported_features": 128}
+    )
+    r.calls.clear()
+    await r.rooms[THEATER].async_turn_on()
+    assert ("turn_on", zone) in [(s, e) for s, e, _ in r.calls]
