@@ -235,7 +235,6 @@ async def test_digital_join_applies_mode_on_receiver(hass: HomeAssistant) -> Non
     facade, calls = _facade(hass, ZONE_KIND_DIGITAL, STR_ZONE, sound_mode="Multi Stereo")
     assert await facade.async_power_zone_on()
     assert [(c[0], c[1]) for c in calls] == [
-        ("turn_on", STR_ZONE),
         ("select_sound_mode", RECEIVER),
         ("join", DECODER),
     ]
@@ -248,7 +247,7 @@ async def test_digital_join_skips_unsupported_mode(hass: HomeAssistant) -> None:
     hass.states.async_set(RECEIVER, "on", {"sound_mode_list": ["2ch Stereo", "Direct"]})
     facade, calls = _facade(hass, ZONE_KIND_DIGITAL, STR_ZONE, sound_mode="Multi Stereo")
     assert await facade.async_power_zone_on()
-    assert [c[0] for c in calls] == ["turn_on", "join"]
+    assert [c[0] for c in calls] == ["join"]
     facade._cancel_background_tasks()
 
 
@@ -275,7 +274,6 @@ async def test_digital_join_sets_startup_volume(hass: HomeAssistant) -> None:
     facade, calls = _facade(hass, ZONE_KIND_DIGITAL, STR_ZONE, volume=0.3)
     assert await facade.async_power_zone_on()
     assert [(c[0], c[1]) for c in calls] == [
-        ("turn_on", STR_ZONE),
         ("join", DECODER),
         ("volume_set", STR_ZONE),
     ]
