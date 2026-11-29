@@ -589,14 +589,11 @@ class AmpZoneFacade(MediaPlayerEntity):
             # state has to follow the receiver, not only the AirPlay player.
             self.async_write_ha_state()
 
-        if self.is_digital:
-            receivers = [e for e in self._receiver_candidates() if e not in watched]
-            if receivers:
-                self.async_on_remove(
-                    async_track_state_change_event(
-                        self.hass, receivers, _on_receiver_change
-                    )
-                )
+        receivers = [e for e in self._receiver_watch_ids() if e not in watched]
+        if receivers:
+            self.async_on_remove(
+                async_track_state_change_event(self.hass, receivers, _on_receiver_change)
+            )
         self.async_on_remove(
             self.hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, _on_registry)
         )
@@ -973,6 +970,10 @@ class AmpZoneFacade(MediaPlayerEntity):
 
     def _receiver_candidates(self) -> list[str]:
         return [c for c in sound_mode_entity_candidates(self._zone_id) if c != self._zone_id]
+
+    def _receiver_watch_ids(self) -> list[str]:
+        """Receivers whose state changes this room's volume and mute."""
+        return self._receiver_candidates() if self.is_digital else []
 
     def _receiver_source(self) -> str | None:
         state = self.hass.states.get(self._receiver_entity_id())

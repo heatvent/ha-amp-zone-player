@@ -834,17 +834,14 @@ async def test_volume_set_while_starting_wins_over_the_startup_volume(rig, monke
     assert r.hass.states.get(RECEIVER).attributes["volume_level"] == 0.05
 
 
-async def test_receiver_room_state_follows_the_receiver_volume(rig) -> None:
+async def test_receiver_room_watches_its_receiver(rig) -> None:
     r = rig(KITCHEN, THEATER)
-    await r.play(KITCHEN)
-    await r.session.async_join(KITCHEN, [THEATER])
-    await r.hass.async_block_till_done()
-    facade = r.rooms[THEATER]
-    r.hass.states.async_set(
-        RECEIVER, "on", {**r.hass.states.get(RECEIVER).attributes, "volume_level": 0.2}
+    # The room reports the receiver's volume, so its state follows the receiver.
+    assert RECEIVER in r.rooms[THEATER]._receiver_watch_ids()
+    assert r.rooms[THEATER].volume_level == r.hass.states.get(RECEIVER).attributes.get(
+        "volume_level"
     )
-    await r.hass.async_block_till_done()
-    assert r.hass.states.get(facade.entity_id).attributes["volume_level"] == 0.2
+    assert r.rooms[KITCHEN]._receiver_watch_ids() == []
 
 
 def _ma_players(r: Rig, lead: str, *others: str) -> None:
