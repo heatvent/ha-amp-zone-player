@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.23 - 2026-11-28
+
+- **Volume down by one step works on a receiver room.** The receiver's AirPlay player sets the Sony from its own whole-percent volume (11 % gives 9/74 instead of 8), and it was sent after the receiver, so a small step down was undone. The AirPlay player now gets the level first and the receiver last.
+
 ## 1.2.22 - 2026-11-28
 
 - **No "does not support action media_player.turn_on" warning when a receiver zone joins.** A digital zone (a receiver's Music Assistant AirPlay player, e.g. `living_room_str`) is only sent `turn_on` when it has that feature; the stream wakes the receiver anyway.

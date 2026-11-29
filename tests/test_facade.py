@@ -445,3 +445,15 @@ async def test_amp_zone_really_off_leaves_its_group(
     hass: HomeAssistant, monkeypatch, states
 ) -> None:
     assert not await _member_after(hass, monkeypatch, *states)
+
+
+async def test_receiver_volume_is_sent_last(hass: HomeAssistant) -> None:
+    """The AirPlay player rounds to whole percent and would undo a one-step change."""
+    hass.states.async_set(RECEIVER, "on", {"volume_level": 10 / 74})
+    facade, calls = _facade(hass, ZONE_KIND_DIGITAL, STR_ZONE)
+    facade._session._members = [facade.entity_id]
+    await facade.async_set_volume_level(0.1116)
+    assert [(c[0], c[1]) for c in calls] == [
+        ("volume_set", STR_ZONE),
+        ("volume_set", RECEIVER),
+    ]
