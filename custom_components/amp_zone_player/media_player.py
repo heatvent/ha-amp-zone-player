@@ -915,7 +915,7 @@ class AmpZoneFacade(MediaPlayerEntity):
         await self._async_apply_volume(self._startup_volume)
 
     async def _async_apply_volume(self, level: float) -> None:
-        for target in self._volume_ids():
+        for target in self._volume_send_order():
             await self._async_call(
                 SERVICE_VOLUME_SET,
                 target,
@@ -1186,6 +1186,13 @@ class AmpZoneFacade(MediaPlayerEntity):
         receiver = self._receiver_entity_id()
         return [self._zone_id] if receiver == self._zone_id else [receiver, self._zone_id]
 
+    def _volume_send_order(self) -> list[str]:
+        """Volume targets in send order: the receiver last."""
+        # The AirPlay player sets the Sony from its own whole-percent volume (11 %
+        # gives 9/74, not 8), so the receiver's exact level has to come last or
+        # a one-step change down is undone.
+        return list(reversed(self._volume_ids()))
+
     def _volume_state(self) -> State | None:
         return self.hass.states.get(self._volume_ids()[0])
 
@@ -1217,13 +1224,13 @@ class AmpZoneFacade(MediaPlayerEntity):
         if self._idle_receiver():
             _LOGGER.debug("%s is not playing music — ignoring volume", self.entity_id)
             return
-        targets = self._volume_ids()
-        for target in targets:
+        main = self._volume_ids()[0]
+        for target in self._volume_send_order():
             await self._async_call(
                 SERVICE_VOLUME_SET,
                 target,
                 {ATTR_MEDIA_VOLUME_LEVEL: volume},
-                critical=target == targets[0],
+                critical=target == main,
             )
 
     async def async_mute_volume(self, mute: bool) -> None:
