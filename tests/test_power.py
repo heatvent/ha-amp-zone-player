@@ -128,3 +128,20 @@ async def test_the_facade_powers_the_amp_before_the_zone(hass: HomeAssistant) ->
     assert await facade.async_power_zone_on()
     order.extend(c[0] for c in calls)
     assert order[:2] == [f"power {AMP_ZONE}", "turn_on"]
+
+
+async def test_a_room_stays_available_while_the_amp_rests(hass: HomeAssistant) -> None:
+    """Unpowered on purpose, the zone is unavailable; the room is off, not unavailable."""
+    from .test_facade import AMP_ZONE, DECODER, _facade
+    from custom_components.amp_zone_player.const import ZONE_KIND_AMP
+
+    hass.states.async_set(DECODER, "idle")
+    hass.states.async_set(AMP_ZONE, "unavailable")
+    hass.states.async_set(OUTLET, "off")
+    facade, _calls = _facade(hass, ZONE_KIND_AMP, AMP_ZONE)
+    assert not facade.available  # no on-demand power: unavailable means unavailable
+    facade._session.power = AmpPower(hass, OUTLET, [AMP_ZONE], 15)
+    assert facade.available
+    assert facade.state == "off"
+    hass.states.async_set(OUTLET, "on")  # powered, yet the amp does not answer
+    assert not facade.available
