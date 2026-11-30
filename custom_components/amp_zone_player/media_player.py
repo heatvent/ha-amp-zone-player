@@ -1533,12 +1533,11 @@ class AmpZoneFacade(MediaPlayerEntity):
         )
         try:
             await self._async_call("play_media", target, data, critical=True)
-        except Exception:
-            _LOGGER.exception(
-                "play_media failed on %s — confirm the entity can play URLs "
-                "(HA Media Players → HTTP Profile on the facade may also help)",
-                target,
-            )
+        except Exception as err:
+            # Usually the streamer not confirming the feed in time (Music Assistant
+            # AirPlay); the caller sees the error and may retry. A traceback here
+            # only made a recovered retry look like a setup problem.
+            _LOGGER.warning("play_media on %s failed: %s", target, err or type(err).__name__)
             raise
 
     def _playback_attr(self, key: str) -> Any:
