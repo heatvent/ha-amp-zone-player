@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 - 2026-11-30
+
+- **Amp power on demand (optional).** Set **Amp power switch** in the options to the outlet that powers the amp. When music needs an amp zone and the amp is unpowered, the outlet is turned on and the zone waits for the amp to answer (about 45 s for a Control4 amp); once every amp zone has been off for the delay (15 minutes by default), the outlet is turned off. Saves the amp's idle draw (about 23 W for a Control4 8-zone amp) when music isn't playing.
+
 ## 1.2.24 - 2026-11-28
 
 - **Repeated volume presses work on a receiver room.** The room's state now follows the receiver itself, so its volume no longer stays at an old value and each + or − starts from the real level.

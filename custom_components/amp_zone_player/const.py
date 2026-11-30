@@ -22,6 +22,11 @@ CONF_SOURCE = "source"
 CONF_NAME_PREFIX = "name_prefix"
 # Optional MA SyncGroup (or other player) that owns the queue when Sonys join.
 CONF_PLAYBACK = "playback"
+# Optional switch that powers the amp (a smart plug / power-strip channel): turned
+# on when an amp zone is needed, off once every amp zone has been off this long.
+CONF_AMP_POWER = "amp_power"
+CONF_AMP_POWER_OFF_DELAY = "amp_power_off_delay"  # minutes
+DEFAULT_AMP_POWER_OFF_DELAY = 15
 
 DEFAULT_NAME_PREFIX = ""
 

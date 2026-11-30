@@ -45,6 +45,9 @@ from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import (
+    CONF_AMP_POWER,
+    CONF_AMP_POWER_OFF_DELAY,
+    DEFAULT_AMP_POWER_OFF_DELAY,
     CONF_DECODER,
     CONF_DIGITAL_SOUND_MODE,
     CONF_DIGITAL_OFF_SOUND_MODE,
@@ -73,6 +76,7 @@ from .helpers import (
     wiim_native_unique_id,
 )
 from .naming import facade_name
+from .power import AmpPower
 from .session import AmpSession
 
 _LOGGER = logging.getLogger(__name__)
@@ -183,6 +187,16 @@ async def async_setup_entry(
 
     session = AmpSession(hass, entry.entry_id)
     entry.runtime_data = session
+    amp_power = (config.get(CONF_AMP_POWER) or "").strip()
+    if amp_power and zones:
+        try:
+            delay = float(config.get(CONF_AMP_POWER_OFF_DELAY) or DEFAULT_AMP_POWER_OFF_DELAY)
+        except (TypeError, ValueError):
+            delay = DEFAULT_AMP_POWER_OFF_DELAY
+        session.power = AmpPower(hass, amp_power, zones, delay)
+        session.power.async_start()
+        entry.async_on_unload(session.power.async_stop)
+        _LOGGER.info("Amp power on demand: %s, off after %.0f min idle", amp_power, delay)
     session.expect(len(zones) + len(digital_zones))
 
     _LOGGER.info(
@@ -869,6 +883,9 @@ class AmpZoneFacade(MediaPlayerEntity):
 
         # Each call below is a round trip to an amp that may handle one command
         # at a time, so only send what the zone's current state still needs.
+        if self._session.power is not None and not _is_on_state(self._zone()):
+            # An unpowered amp: power its outlet and wait until it answers.
+            await self._session.power.async_ensure_on(self._zone_id)
         if not _is_on_state(self._zone()):
             await self._async_call(SERVICE_TURN_ON, self._zone_id, critical=True)
             self._turned_on_at = time.monotonic()

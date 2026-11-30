@@ -14,6 +14,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AMP_POWER,
+    CONF_AMP_POWER_OFF_DELAY,
+    DEFAULT_AMP_POWER_OFF_DELAY,
     CONF_DECODER,
     CONF_DIGITAL_SOUND_MODE,
     CONF_DIGITAL_OFF_SOUND_MODE,
@@ -335,7 +338,22 @@ def _options_schema(hass: HomeAssistant, data: dict[str, Any]) -> vol.Schema:
         vol.Optional(
             CONF_NAME_PREFIX, default=data.get(CONF_NAME_PREFIX, "")
         ): selector.TextSelector(),
+        vol.Optional(
+            CONF_AMP_POWER_OFF_DELAY,
+            default=data.get(CONF_AMP_POWER_OFF_DELAY, DEFAULT_AMP_POWER_OFF_DELAY),
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=1, max=1440, step=1, unit_of_measurement="min",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
     }
+    amp_power_default = (data.get(CONF_AMP_POWER) or "").strip()
+    schema[
+        vol.Optional(CONF_AMP_POWER, default=amp_power_default)
+        if amp_power_default
+        else vol.Optional(CONF_AMP_POWER)
+    ] = selector.EntitySelector(selector.EntitySelectorConfig(domain="switch", multiple=False))
     if playback_default:
         schema[
             vol.Optional(CONF_PLAYBACK, default=playback_default)
@@ -506,6 +524,11 @@ class AmpZonePlayerOptionsFlow(config_entries.OptionsFlow):
                         CONF_PLAYBACK: _normalize_playback(
                             user_input.get(CONF_PLAYBACK)
                         ),
+                        CONF_AMP_POWER: (user_input.get(CONF_AMP_POWER) or "").strip(),
+                        CONF_AMP_POWER_OFF_DELAY: int(
+                            user_input.get(CONF_AMP_POWER_OFF_DELAY)
+                            or DEFAULT_AMP_POWER_OFF_DELAY
+                        ),
                         "unique_id": new_uid,
                     }
                     if zones:
@@ -577,6 +600,12 @@ class AmpZonePlayerOptionsFlow(config_entries.OptionsFlow):
             }
         for key in (CONF_DIGITAL_POWER_OFF, CONF_DIGITAL_OFF_SOUND_MODE):
             if key in self.config_entry.data and key not in new_data:
+                new_data[key] = self.config_entry.data[key]
+        partial = getattr(self, "_partial", None) or {}
+        for key in (CONF_AMP_POWER, CONF_AMP_POWER_OFF_DELAY):
+            if key in partial:
+                new_data[key] = partial[key]
+            elif key in self.config_entry.data and key not in new_data:
                 new_data[key] = self.config_entry.data[key]
         self._final = (new_data, unique_id)
         if digital:

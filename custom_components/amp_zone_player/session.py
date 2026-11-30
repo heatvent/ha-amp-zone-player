@@ -52,6 +52,8 @@ class AmpSession:
         # Rooms in the middle of a turn off / leave. A lead room does not hand
         # its queue to a room that is leaving too (one call turning both off).
         self.leaving: set[str] = set()
+        # The amp's outlet when on-demand power is set up (power.AmpPower).
+        self.power = None
 
     def expect(self, count: int) -> None:
         """How many facades this entry will register (used once for restore)."""
