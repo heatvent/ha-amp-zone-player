@@ -55,6 +55,8 @@ class AmpPower:
         self._unsub: Callable[[], None] | None = None
         self._powering = False
         self.last_powered_on: float | None = None  # monotonic
+        # Called when the outlet or a zone changes (the session tells its facades).
+        self.on_change: Callable[[], None] | None = None
 
     # Lifecycle
 
@@ -74,6 +76,10 @@ class AmpPower:
 
     # State
 
+    def amp_resting(self) -> bool:
+        """Powered down by us, or still starting: its zones' unavailable is expected."""
+        return self._powering or not self.outlet_on()
+
     def outlet_on(self) -> bool:
         state = self.hass.states.get(self.switch)
         return state is not None and state.state == STATE_ON
@@ -88,6 +94,8 @@ class AmpPower:
     @callback
     def _on_state(self, _event: Event) -> None:
         self._check_idle()
+        if self.on_change is not None:
+            self.on_change()
 
     @callback
     def _check_idle(self) -> None:
@@ -151,6 +159,8 @@ class AmpPower:
             if self.outlet_on() and not self._powering:
                 return True
             self._powering = True
+            if self.on_change is not None:
+                self.on_change()
             try:
                 started = time.monotonic()
                 since = dt_util.utcnow()

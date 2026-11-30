@@ -194,6 +194,7 @@ async def async_setup_entry(
         except (TypeError, ValueError):
             delay = DEFAULT_AMP_POWER_OFF_DELAY
         session.power = AmpPower(hass, amp_power, zones, delay)
+        session.power.on_change = session.async_notify
         session.power.async_start()
         entry.async_on_unload(session.power.async_stop)
         _LOGGER.info("Amp power on demand: %s, off after %.0f min idle", amp_power, delay)
@@ -1129,12 +1130,17 @@ class AmpZoneFacade(MediaPlayerEntity):
     def available(self) -> bool:
         zone = self._zone()
         decoder = self._decoder()
-        return (
-            zone is not None
-            and zone.state != STATE_UNAVAILABLE
-            and decoder is not None
-            and decoder.state != STATE_UNAVAILABLE
-        )
+        zone_ok = zone is not None and zone.state != STATE_UNAVAILABLE
+        if (
+            not zone_ok
+            and not self.is_digital
+            and self._session.power is not None
+            and self._session.power.amp_resting()
+        ):
+            # The amp is powered down on purpose (or starting): the room is off,
+            # and turning it on powers the amp.
+            zone_ok = True
+        return zone_ok and decoder is not None and decoder.state != STATE_UNAVAILABLE
 
     @property
     def group_members(self) -> list[str]:
