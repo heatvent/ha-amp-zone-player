@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 - 2026-11-30
+
+- **A failed play start logs a one-line warning.** It used to log an error with a traceback telling you to check the player's HTTP Profile, even when the start had only timed out and the caller's retry then worked. The warning now gives the player and the error.
+
 ## 1.3.1 - 2026-11-30
 
 - **Rooms on an unpowered amp show off, not unavailable.** With amp power on demand, the amp's zones go unavailable while its outlet is off, and the rooms followed them, so Home Assistant refused to turn them on and the amp never powered up (found in the first live cold-start test). A room is now available while the amp is powered down on purpose or starting.
