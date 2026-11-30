@@ -58,7 +58,9 @@
           "digital_zones": "Digital receivers (optional)",
           "digital_sound_mode": "Default sound mode when a digital zone joins (optional)",
           "playback": "Queue / SyncGroup player (optional)",
-          "name_prefix": "Name prefix for facade players (optional)"
+          "name_prefix": "Name prefix for facade players (optional)",
+          "amp_power": "Amp power switch (optional): the plug or power-strip outlet that powers the amp. Turned on when music needs an amp zone, off once every amp zone has been off for the delay below.",
+          "amp_power_off_delay": "Turn the amp power off after all amp zones are off for (minutes)"
         },
         "data_description": {
           "playback": "Optional Music Assistant House SyncGroup. Leave empty to send play directly to the WiiM.",

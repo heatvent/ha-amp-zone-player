@@ -232,6 +232,16 @@ data:
 | **Source** | WiiM hardware input (shared). Line In plays the analog input through the rooms that are on |
 | **Pause / Next / Seek** | Playback target (shared) |
 
+### Amp power on demand (optional)
+
+If the amp is plugged into a switchable outlet (a smart plug or a power-strip channel in Home Assistant), set **Amp power switch** in the integration's options. Then:
+
+- **Music needs an amp zone and the amp is unpowered:** the outlet is turned on, and the zone waits until the amp's integration reports it again before turning on. A Control4 amp takes about 45 seconds, so the first start after the amp was off is that much slower.
+- **Every amp zone has been off for the delay** (**Turn the amp power off after…**, 15 minutes by default): the outlet is turned off.
+- Receivers (digital zones) are not affected.
+
+An unpowered amp's zones may keep reading "off" for a while before they turn unavailable, so only a fresh zone state after the outlet came on counts as ready. Don't switch the outlet from other automations; leave it to this. Anything else that drives the amp directly (for example a Control4 controller) cannot reach it while it is unpowered.
+
 ---
 
 ## Services
