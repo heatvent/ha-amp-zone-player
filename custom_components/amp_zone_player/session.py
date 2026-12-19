@@ -221,6 +221,24 @@ class AmpSession:
         else:
             self._late_stop = None
 
+    def lead_room_left(self, facade_entity_id: str, within: float) -> str | None:
+        """Another room that led this session is leaving, or left ``within`` s ago."""
+        if (
+            self.leader_id
+            and self.leader_id != facade_entity_id
+            and self.leader_id in self.leaving
+        ):
+            return self.leader_id
+        former = self._former_leader
+        if (
+            former is not None
+            and former[0] != facade_entity_id
+            and former[0] not in self._members
+            and time.monotonic() - former[1] < within
+        ):
+            return former[0]
+        return None
+
     def is_late_stop(self, facade_entity_id: str) -> bool:
         """True when a stop of this facade is aimed at music that moved on.
 
