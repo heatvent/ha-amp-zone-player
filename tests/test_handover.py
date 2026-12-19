@@ -1015,3 +1015,82 @@ async def test_digital_zone_with_turn_on_is_woken(rig) -> None:
     r.calls.clear()
     await r.rooms[THEATER].async_turn_on()
     assert ("turn_on", zone) in [(s, e) for s, e, _ in r.calls]
+
+
+# Music started with no room on: the decoder plays its own queue (no room's URL).
+
+
+DECODER_QUEUE = "pandora--abc://track/TR:1"
+
+
+async def _wiim_led(r, *rooms: str) -> None:
+    """Music on the decoder's own queue, then rooms turned on one by one."""
+    r.decoder("playing", DECODER_QUEUE)
+    for room in rooms:
+        await r.rooms[room].async_turn_on()
+    r.calls.clear()
+
+
+async def _as_user(hass: HomeAssistant, facade, *, system: bool) -> None:
+    from homeassistant.core import Context
+
+    user = await (
+        hass.auth.async_create_system_user("Supervisor")
+        if system
+        else hass.auth.async_create_user("Matt")
+    )
+    facade.async_set_context(Context(user_id=user.id))
+
+
+async def test_wiim_led_rooms_join_without_new_play(rig) -> None:
+    r = rig(KITCHEN, BAR)
+    await _wiim_led(r, KITCHEN, BAR)
+    assert r.session.members == [KITCHEN, BAR]
+    assert (r.on(KITCHEN), r.on(BAR)) == (True, True)
+    assert r.playing() == DECODER_QUEUE
+
+
+async def test_wiim_led_lead_off_ignores_ma_cascade(rig, hass: HomeAssistant) -> None:
+    r = rig(KITCHEN, BAR)
+    await _wiim_led(r, KITCHEN, BAR)
+    await r.rooms[KITCHEN].async_turn_off()
+    # Music Assistant then tells the rest of the lead room's group to leave.
+    await _as_user(hass, r.rooms[BAR], system=True)
+    await r.rooms[BAR].async_unjoin_player()
+    assert not r.on(KITCHEN)
+    assert r.on(BAR)
+    assert r.session.members == [BAR]
+    assert r.playing() == DECODER_QUEUE
+
+
+async def test_wiim_led_person_can_still_turn_the_next_room_off(rig, hass: HomeAssistant) -> None:
+    r = rig(KITCHEN, BAR)
+    await _wiim_led(r, KITCHEN, BAR)
+    await r.rooms[KITCHEN].async_turn_off()
+    await _as_user(hass, r.rooms[BAR], system=False)
+    await r.rooms[BAR].async_turn_off()
+    assert not r.on(BAR)
+    assert r.session.members == []
+    assert _stops(r) == 1
+
+
+async def test_wiim_led_later_leave_from_ha_works(rig, hass: HomeAssistant, monkeypatch) -> None:
+    monkeypatch.setattr(mp, "_CASCADE_LEAVE_SEC", 0.01)
+    r = rig(KITCHEN, BAR)
+    await _wiim_led(r, KITCHEN, BAR)
+    await r.rooms[KITCHEN].async_turn_off()
+    await asyncio.sleep(0.05)
+    await _as_user(hass, r.rooms[BAR], system=True)
+    await r.rooms[BAR].async_turn_off()
+    assert not r.on(BAR)
+    assert r.session.members == []
+
+
+async def test_room_queue_lead_off_still_lets_ma_leave_rooms(rig, hass: HomeAssistant) -> None:
+    """Music from a room's queue: a leave right after the lead left is honoured."""
+    r = rig(KITCHEN, BAR, GARAGE)
+    await r.play(KITCHEN, BAR, GARAGE)
+    await r.rooms[KITCHEN].async_turn_off()
+    await _as_user(hass, r.rooms[GARAGE], system=True)
+    await r.rooms[GARAGE].async_unjoin_player()
+    assert not r.on(GARAGE)

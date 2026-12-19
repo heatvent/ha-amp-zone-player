@@ -111,6 +111,11 @@ _MA_HANDOVER_TIMEOUT_SEC = 20.0
 # HA runs one turn_off for several rooms side by side: wait this long so the
 # other rooms in the same call are marked as leaving before a hand-over.
 _LEAVE_SETTLE_SEC = 0.1
+# Music Assistant sends "leave" to the other rooms of a lead room that turns off.
+# With music that the decoder plays from its own queue (started with no room on)
+# there is no queue to hand over, so a leave from Music Assistant this soon after
+# the lead room left is that cascade, not a person turning the room off.
+_CASCADE_LEAVE_SEC = 3.0
 
 _STATE_ENUM = {
     "off": MediaPlayerState.OFF,
@@ -1290,9 +1295,37 @@ class AmpZoneFacade(MediaPlayerEntity):
             return
         await self._session.async_join(self.entity_id, list(group_members or []))
 
+    async def _is_cascade_leave(self) -> bool:
+        """Music Assistant leaving this room only because the lead room left.
+
+        Only while the music is the decoder's own queue (no room's queue is in the
+        stream), and only for a call made by Home Assistant itself (the Supervisor
+        user that Music Assistant connects with), never by a person.
+        """
+        if not self.entity_id or self.entity_id in self._session.leaving:
+            return False
+        lead = self._session.lead_room_left(self.entity_id, _CASCADE_LEAVE_SEC)
+        if lead is None or not self.feed_carries_music():
+            return False
+        if any(f"/{lead}/" in url for url in self.feed_urls()):
+            # The lead room's own queue: Music Assistant's hand-over handles it.
+            return False
+        context = self._context
+        if context is None or context.user_id is None:
+            return False
+        user = await self.hass.auth.async_get_user(context.user_id)
+        return user is not None and user.system_generated
+
     async def async_unjoin_player(self) -> None:
         """Leave the session — zone off (Composer: remove room)."""
         if not self.entity_id:
+            return
+        if await self._is_cascade_leave():
+            _LOGGER.info(
+                "Ignoring Music Assistant's leave of %s: the lead room left and the "
+                "music plays on from the decoder's own queue",
+                self.entity_id,
+            )
             return
         leaving = self._session.leaving
         # A leave that Music Assistant sends back during a hand-over is nested.
