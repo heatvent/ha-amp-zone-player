@@ -17,6 +17,7 @@ from .repairs import async_check_source_issue
 
 SERVICE_TURN_ALL_ZONES_ON = "turn_all_zones_on"
 SERVICE_TURN_ALL_ZONES_OFF = "turn_all_zones_off"
+SERVICE_WARM_UP_AMP = "warm_up_amp"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -24,6 +25,13 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 _SERVICE_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+
+_WARM_UP_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
 
@@ -77,6 +85,29 @@ def _async_register_services(hass: HomeAssistant) -> None:
         SERVICE_TURN_ALL_ZONES_OFF,
         async_turn_all_off,
         schema=_SERVICE_SCHEMA,
+    )
+
+    async def async_warm_up_amp(call: ServiceCall) -> None:
+        """Power the amp ahead of use; returns at once, the amp boots meanwhile."""
+        wanted = call.data.get(ATTR_CONFIG_ENTRY_ID)
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if wanted and entry.entry_id != wanted:
+                continue
+            if entry.state is not ConfigEntryState.LOADED:
+                continue
+            session = getattr(entry, "runtime_data", None)
+            power = getattr(session, "power", None) if session is not None else None
+            if power is None:
+                continue
+            hass.async_create_background_task(
+                power.async_warm_up(), f"{DOMAIN} warm up amp {entry.entry_id}"
+            )
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_WARM_UP_AMP,
+        async_warm_up_amp,
+        schema=_WARM_UP_SCHEMA,
     )
 
 

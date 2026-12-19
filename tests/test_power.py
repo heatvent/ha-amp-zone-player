@@ -145,3 +145,38 @@ async def test_a_room_stays_available_while_the_amp_rests(hass: HomeAssistant) -
     assert facade.state == "off"
     hass.states.async_set(OUTLET, "on")  # powered, yet the amp does not answer
     assert not facade.available
+
+
+async def test_warm_up_powers_the_amp_and_a_zone_waits_for_it(hass: HomeAssistant) -> None:
+    hass.states.async_set(OUTLET, "off")
+    for zone in (ZONE_A, ZONE_B):
+        hass.states.async_set(zone, "unavailable")
+    calls = _switch_services(hass, zone_back_after=0.2)
+    amp = AmpPower(hass, OUTLET, [ZONE_A, ZONE_B], 60)
+    amp.async_start()
+    warm = hass.async_create_task(amp.async_warm_up())
+    await asyncio.sleep(0.05)
+    assert calls == ["on"]
+    assert amp.amp_resting()  # still starting
+    # A room turned on while the amp boots waits for it instead of failing.
+    assert await amp.async_ensure_on(ZONE_B)
+    await warm
+    assert calls == ["on"]
+    assert hass.states.get(ZONE_B).state == "off"
+    assert amp._off_timer is not None  # idle: the 60 min count has started
+    amp.async_stop()
+
+
+async def test_warm_up_of_an_amp_that_is_on_restarts_its_idle_time(hass: HomeAssistant) -> None:
+    hass.states.async_set(OUTLET, "on")
+    for zone in (ZONE_A, ZONE_B):
+        hass.states.async_set(zone, "off")
+    calls = _switch_services(hass)
+    amp = AmpPower(hass, OUTLET, [ZONE_A, ZONE_B], 60)
+    amp.async_start()
+    first = amp._off_timer
+    assert first is not None
+    await amp.async_warm_up()
+    assert amp._off_timer is not None and amp._off_timer is not first
+    assert calls == []
+    amp.async_stop()
