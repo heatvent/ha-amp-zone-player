@@ -138,6 +138,23 @@ class AmpPower:
 
     # Power on
 
+    async def async_warm_up(self) -> None:
+        """Power the amp ahead of use (someone opened a music page).
+
+        A room turned on soon after then needs no wait. An amp that is already on
+        starts its idle time again, so it stays up while someone picks music.
+        """
+        if self._powering:
+            return
+        if self.outlet_on():
+            if not self.any_zone_on():
+                self._cancel_off()
+                self._check_idle()
+            return
+        if not self.zones:
+            return
+        await self.async_ensure_on(self.zones[0])
+
     def _zone_ready(self, zone: str, since_utc: Any) -> bool:
         state = self.hass.states.get(zone)
         return (

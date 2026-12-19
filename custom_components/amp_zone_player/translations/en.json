@@ -142,6 +142,16 @@
           "description": "The Amp Zone Player hub / config entry"
         }
       }
+    },
+    "warm_up_amp": {
+      "name": "Warm up the amp",
+      "description": "Power the amp's outlet ahead of use (for example when a music page opens), so a room turned on soon after plays without waiting for the amp to start. An amp that is already on starts its idle time again.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Config entry",
+          "description": "Only this Amp Zone Player entry (default all)."
+        }
+      }
     }
   }
 }
