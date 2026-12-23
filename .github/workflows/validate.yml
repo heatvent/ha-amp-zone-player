@@ -50,7 +50,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install test dependencies
-        run: pip install pytest-homeassistant-custom-component
+        run: pip install pytest-homeassistant-custom-component "habluetooth<10"
 
       - name: Run tests
         run: python -m pytest -q
