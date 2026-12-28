@@ -1,6 +1,7 @@
 {
   "domain": "amp_zone_player",
   "name": "Music Assistant Amp Zone Player",
+  "categories": ["media_entertainment.speakers_audio"],
   "codeowners": ["@heatvent"],
   "config_flow": true,
   "documentation": "https://github.com/heatvent/ha-amp-zone-player",
